@@ -1,9 +1,8 @@
 import streamlit as st
-import json
 from google import genai
 from google.genai import types
 
-# ---------------- CONFIGURATION ----------------
+# ---------------- PAGE CONFIG ----------------
 
 st.set_page_config(
     page_title="DecisionMate AI",
@@ -12,45 +11,43 @@ st.set_page_config(
 )
 
 st.title("🧠 DecisionMate AI")
-st.subheader("Your intelligent decision-making companion")
+st.subheader("Your Intelligent Decision-Making Companion")
 
-st.markdown(
-    "Make complex decisions with AI-powered reasoning, "
-    "comparative analysis and actionable recommendations."
+st.write(
+    "Make complex decisions using AI-powered reasoning, "
+    "weighted evaluation and risk analysis."
 )
 
-# ---------------- AI CLIENT ----------------
+# ---------------- API CONFIG ----------------
 
-api_key = st.secrets.get("GEMINI_API_KEY", "")
-
-if not api_key:
-    st.error("Gemini API key is not configured.")
+try:
+    api_key = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    st.error("Gemini API key is missing. Configure it in Streamlit Secrets.")
     st.stop()
 
 client = genai.Client(api_key=api_key)
 
-MODEL = "gemini-3.5-flash-lite"
+MODEL = "gemini-2.5-flash"
 
 
-# ---------------- TOOL 1: DECISION SCORING ----------------
+# ---------------- TOOL 1: SCORING ----------------
 
 def score_options(options, criteria, ratings):
-    """
-    Calculates weighted scores for each alternative.
-    Ratings are provided by the AI agent.
-    """
+
+    total_weight = sum(item["weight"] for item in criteria)
+
+    if total_weight <= 0:
+        return {"error": "Invalid criteria weights"}
 
     results = {}
 
-    total_weight = sum(c["weight"] for c in criteria)
-
-    if total_weight <= 0:
-        return {"error": "Invalid criteria weights."}
-
     for option in options:
-        weighted_score = 0
+
+        score = 0
 
         for criterion in criteria:
+
             name = criterion["name"]
             weight = criterion["weight"]
 
@@ -58,11 +55,9 @@ def score_options(options, criteria, ratings):
 
             rating = max(1, min(10, float(rating)))
 
-            weighted_score += rating * weight
+            score += rating * weight
 
-        results[option] = round(
-            weighted_score / total_weight, 2
-        )
+        results[option] = round(score / total_weight, 2)
 
     return results
 
@@ -70,200 +65,212 @@ def score_options(options, criteria, ratings):
 # ---------------- TOOL 2: RISK ANALYSIS ----------------
 
 def analyze_risks(risks):
-    """
-    Categorizes risks according to their severity.
-    """
 
-    result = []
+    results = []
 
     for risk in risks:
+
         severity = risk.get("severity", "Medium")
 
         if severity not in ["Low", "Medium", "High"]:
             severity = "Medium"
 
-        result.append({
+        results.append({
             "alternative": risk.get("alternative", "Unknown"),
-            "risk": risk.get("risk", "Unspecified risk"),
+            "risk": risk.get("risk", "Unspecified"),
             "severity": severity
         })
 
-    return result
+    return results
 
 
-# ---------------- TOOL DEFINITIONS ----------------
+# ---------------- TOOL DECLARATIONS ----------------
 
-tools = [
-    types.Tool(
-        function_declarations=[
-            types.FunctionDeclaration(
-                name="score_options",
-                description=(
-                    "Calculate weighted scores for decision alternatives "
-                    "using criteria weights and AI-generated ratings. "
-                    "Ratings must be between 1 and 10."
-                ),
-                parameters={
-                    "type": "OBJECT",
-                    "properties": {
-                        "options": {
-                            "type": "ARRAY",
-                            "items": {"type": "STRING"}
+tool_declarations = [
+    types.FunctionDeclaration(
+        name="score_options",
+        description="Calculate weighted decision scores for alternatives.",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "options": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"}
+                },
+                "criteria": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "name": {"type": "STRING"},
+                            "weight": {"type": "NUMBER"}
                         },
-                        "criteria": {
-                            "type": "ARRAY",
-                            "items": {
-                                "type": "OBJECT",
-                                "properties": {
-                                    "name": {"type": "STRING"},
-                                    "weight": {"type": "NUMBER"}
-                                },
-                                "required": ["name", "weight"]
+                        "required": ["name", "weight"]
+                    }
+                },
+                "ratings": {
+                    "type": "OBJECT",
+                    "properties": {},
+                    "additionalProperties": {
+                        "type": "OBJECT",
+                        "properties": {},
+                        "additionalProperties": {
+                            "type": "NUMBER"
+                        }
+                    }
+                }
+            },
+            "required": ["options", "criteria", "ratings"]
+        }
+    ),
+
+    types.FunctionDeclaration(
+        name="analyze_risks",
+        description="Identify and categorize risks for each alternative.",
+        parameters={
+            "type": "OBJECT",
+            "properties": {
+                "risks": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "alternative": {"type": "STRING"},
+                            "risk": {"type": "STRING"},
+                            "severity": {
+                                "type": "STRING",
+                                "enum": ["Low", "Medium", "High"]
                             }
                         },
-                        "ratings": {
-                            "type": "OBJECT",
-                            "description": (
-                                "Mapping of alternative names to "
-                                "criterion ratings from 1 to 10."
-                            )
-                        }
-                    },
-                    "required": ["options", "criteria", "ratings"]
+                        "required": [
+                            "alternative",
+                            "risk",
+                            "severity"
+                        ]
+                    }
                 }
-            ),
-
-            types.FunctionDeclaration(
-                name="analyze_risks",
-                description=(
-                    "Analyze and categorize potential risks "
-                    "associated with each decision alternative."
-                ),
-                parameters={
-                    "type": "OBJECT",
-                    "properties": {
-                        "risks": {
-                            "type": "ARRAY",
-                            "items": {
-                                "type": "OBJECT",
-                                "properties": {
-                                    "alternative": {"type": "STRING"},
-                                    "risk": {"type": "STRING"},
-                                    "severity": {"type": "STRING"}
-                                },
-                                "required": [
-                                    "alternative",
-                                    "risk",
-                                    "severity"
-                                ]
-                            }
-                        }
-                    },
-                    "required": ["risks"]
-                }
-            )
-        ]
+            },
+            "required": ["risks"]
+        }
     )
 ]
 
 
-# ---------------- AGENT EXECUTION ----------------
+# ---------------- TOOL EXECUTION ----------------
+
+def execute_tool(name, args):
+
+    if name == "score_options":
+        return score_options(**args)
+
+    if name == "analyze_risks":
+        return analyze_risks(**args)
+
+    return {"error": "Unknown tool: " + name}
+
+
+# ---------------- AGENT ----------------
 
 def run_agent(decision, options, priorities, constraints):
 
     prompt = f"""
-    You are DecisionMate, an intelligent decision-making agent.
+You are DecisionMate, an intelligent decision-making agent.
 
-    USER DECISION:
-    {decision}
+USER DECISION:
+{decision}
 
-    AVAILABLE ALTERNATIVES:
-    {options}
+AVAILABLE ALTERNATIVES:
+{options}
 
-    USER PRIORITIES:
-    {priorities}
+USER PRIORITIES:
+{priorities}
 
-    USER CONSTRAINTS:
-    {constraints}
+USER CONSTRAINTS:
+{constraints}
 
-    YOUR RESPONSIBILITIES:
+YOUR TASK:
 
-    1. Understand the decision.
-    2. Evaluate all alternatives.
-    3. Identify important decision criteria.
-    4. Assign weights to criteria based on user priorities.
-       Weights must be positive and sum to 100.
-    5. Rate each alternative from 1 to 10 against each criterion.
-    6. Identify risks associated with each alternative.
-    7. Invoke score_options to calculate weighted scores.
-    8. Invoke analyze_risks to categorize risks.
-    9. Use the actual tool results to produce your recommendation.
+1. Understand the user's decision.
+2. Identify relevant decision criteria.
+3. Assign positive weights to criteria. Weights must sum to 100.
+4. Rate each alternative against each criterion from 1 to 10.
+5. Identify potential risks for every alternative.
+6. Call score_options with your criteria and ratings.
+7. Call analyze_risks with your risk assessment.
+8. Use the actual returned tool results in your recommendation.
 
-    You MUST invoke both tools before generating the final response.
+Both tools MUST be called before your final answer.
 
-    Do not invent user information.
-    Clearly mention assumptions and uncertainties.
-    A high score does not automatically guarantee the best decision.
+Do not invent user information.
+Clearly mention assumptions and uncertainties.
+Do not treat the highest score as an automatic guarantee.
 
-    FINAL RESPONSE FORMAT:
+FORMAT:
 
-    ## Decision Overview
-    ## Comparison of Alternatives
-    ## Weighted Scores
-    ## Risk Analysis
-    ## Recommended Choice
-    ## Why This Choice?
-    ## Action Plan
-
-    Be practical, unbiased and transparent.
-    """
+## Decision Overview
+## Comparison of Alternatives
+## Weighted Scores
+## Risk Analysis
+## Recommended Choice
+## Why This Choice?
+## Action Plan
+"""
 
     contents = [
         types.Content(
             role="user",
-            parts=function_responses
+            parts=[types.Part.from_text(text=prompt)]
         )
     ]
 
+    executed_tools = set()
     tool_results = []
 
-    for attempt in range(5):
+    for _ in range(6):
 
         response = client.models.generate_content(
             model=MODEL,
             contents=contents,
             config=types.GenerateContentConfig(
-                tools=tools,
-                temperature=0.3
+                tools=[
+                    types.Tool(
+                        function_declarations=tool_declarations
+                    )
+                ],
+                temperature=0.2
             )
         )
 
         candidate = response.candidates[0]
         contents.append(candidate.content)
 
-        function_calls = [
+        calls = [
             part.function_call
             for part in candidate.content.parts
             if part.function_call
         ]
 
-        if not function_calls:
+        if not calls:
+
+            if not {"score_options", "analyze_risks"}.issubset(executed_tools):
+                raise RuntimeError(
+                    "Agent did not execute both required tools."
+                )
+
             return response.text, tool_results
 
         function_responses = []
 
-        for call in function_calls:
+        for call in calls:
+
+            if call.name in executed_tools:
+                continue
 
             args = dict(call.args)
 
-            if call.name == "score_options":
-                result = score_options(**args)
+            result = execute_tool(call.name, args)
 
-            elif call.name == "analyze_risks":
-                result = analyze_risks(**args)
-
-            else:
-                result = {"error": "Unknown tool"}
+            executed_tools.add(call.name)
 
             tool_results.append({
                 "tool": call.name,
@@ -273,20 +280,24 @@ def run_agent(decision, options, priorities, constraints):
             function_responses.append(
                 types.Part.from_function_response(
                     name=call.name,
-                    response={"result": result}
+                    response={"result": result},
+                    id=call.id
                 )
+            )
+
+        if not function_responses:
+            raise RuntimeError(
+                "Agent requested no new tool executions."
             )
 
         contents.append(
             types.Content(
-                role="tool",
+                role="user",
                 parts=function_responses
             )
         )
 
-    raise RuntimeError(
-        "Agent reached its maximum tool execution limit."
-    )
+    raise RuntimeError("Agent exceeded its execution limit.")
 
 
 # ---------------- USER INTERFACE ----------------
@@ -297,23 +308,23 @@ st.header("Let's make a decision")
 
 decision = st.text_area(
     "What decision are you trying to make?",
-    placeholder="Example: I have two internship offers and one research opportunity. Which should I choose?",
-    height=120
+    placeholder="Example: Should I accept an internship or prepare for placements?",
+    height=100
 )
 
 options = st.text_input(
-    "Available alternatives (separate using commas)",
-    placeholder="Internship A, Internship B, Research Opportunity"
+    "Available alternatives (comma separated)",
+    placeholder="Internship, Placement Preparation, Higher Studies"
 )
 
 priorities = st.text_area(
     "What matters most to you?",
-    placeholder="Learning, career growth, salary, work-life balance..."
+    placeholder="Career growth, salary, learning, work-life balance..."
 )
 
 constraints = st.text_area(
-    "Any limitations or constraints?",
-    placeholder="Budget, location, time, eligibility, deadlines..."
+    "What are your limitations?",
+    placeholder="Budget, time, location, academic commitments..."
 )
 
 analyze = st.button(
@@ -327,57 +338,58 @@ analyze = st.button(
 
 if analyze:
 
-    if not decision.strip() or not options.strip() or not priorities.strip():
-        st.warning(
-            "Please provide your decision, alternatives and priorities."
-        )
+    option_list = [
+        item.strip()
+        for item in options.split(",")
+        if item.strip()
+    ]
+
+    if not decision.strip() or not priorities.strip():
+
+        st.warning("Please enter your decision and priorities.")
+
+    elif len(option_list) < 2:
+
+        st.warning("Please provide at least two alternatives.")
+
+    elif len(option_list) > 5:
+
+        st.warning("Please provide no more than five alternatives.")
+
+    elif len(set(option_list)) != len(option_list):
+
+        st.warning("Please provide unique alternatives.")
 
     else:
 
-        option_list = [
-            item.strip()
-            for item in options.split(",")
-            if item.strip()
-        ]
+        try:
 
-        if len(option_list) < 2:
-            st.warning("Please provide at least two alternatives.")
+            with st.spinner(
+                "DecisionMate is thinking and executing its tools..."
+            ):
 
-        elif len(option_list) > 5:
-            st.warning("Please limit your alternatives to five.")
-
-        elif len(set(option_list)) != len(option_list):
-            st.warning("Please enter unique alternative names.")
-
-        else:
-
-            try:
-                with st.spinner(
-                    "DecisionMate is evaluating your alternatives..."
-                ):
-
-                    answer, tool_results = run_agent(
-                        decision,
-                        option_list,
-                        priorities,
-                        constraints or "No constraints specified."
-                    )
-
-                st.success("Decision analysis completed!")
-
-                st.markdown(answer)
-
-                st.divider()
-
-                st.subheader("⚙️ Agent Execution Details")
-
-                for item in tool_results:
-                    with st.expander(item["tool"]):
-                        st.json(item["result"])
-
-            except Exception as e:
-                st.error(
-                    "Unable to complete the analysis. "
-                    "Please check your API configuration and try again."
+                answer, tool_results = run_agent(
+                    decision,
+                    option_list,
+                    priorities,
+                    constraints or "No constraints specified."
                 )
-                st.caption(str(e))
+
+            st.success("Decision analysis completed!")
+
+            st.markdown(answer)
+
+            st.divider()
+
+            st.subheader("⚙️ Agent Execution Details")
+
+            for item in tool_results:
+
+                with st.expander(item["tool"]):
+                    st.json(item["result"])
+
+        except Exception as error:
+
+            st.error("Decision analysis failed.")
+
+            st.code(str(error))
