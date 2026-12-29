@@ -108,7 +108,7 @@ tools = [
                     "properties": {
                         "options": {
                             "type": "ARRAY",
-                            "items": {"type": "STRING}
+                            "items": {"type": "STRING"}
                         },
                         "criteria": {
                             "type": "ARRAY",
