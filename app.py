@@ -221,7 +221,7 @@ def run_agent(decision, options, priorities, constraints):
     contents = [
         types.Content(
             role="user",
-            parts=[types.Part.from_text(text=prompt)]
+            parts=function_responses
         )
     ]
 
